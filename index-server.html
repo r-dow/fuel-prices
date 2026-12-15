@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cheapest unleaded near me</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #eef1f4;
+    --card: #ffffff;
+    --ink: #14202b;
+    --muted: #5b6b78;
+    --line: #d5dce2;
+    --cheap: #0a7a4b;
+    --dear: #c2410c;
+    --bar: #cfe9dc;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Atkinson Hyperlegible", system-ui, sans-serif;
+    line-height: 1.45;
+  }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+  .controls input, .controls select, .controls button {
+    font: inherit; padding: 10px 12px; border: 1px solid var(--line);
+    border-radius: 6px; background: var(--card); color: var(--ink);
+  }
+  .controls input { flex: 1 1 140px; min-width: 0; }
+  .controls button { cursor: pointer; font-weight: 700; }
+  .controls button.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+  :focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+  label.small { color: var(--muted); font-size: .9rem; display: flex; align-items: center; gap: 6px; }
+  label.small input { width: 72px; flex: none; }
+
+  #status { color: var(--muted); min-height: 1.4em; margin: 8px 0 16px; }
+  #status.error { color: var(--dear); }
+
+  .summary {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px;
+    background: var(--line); border: 1px solid var(--line); border-radius: 8px;
+    overflow: hidden; margin-bottom: 8px;
+  }
+  .summary div { background: var(--card); padding: 14px; }
+  .summary b { display: block; font-size: 1.5rem; }
+  .summary span { color: var(--muted); font-size: .9rem; }
+  .summary .best b { color: var(--cheap); }
+  .verdict { margin: 0 0 20px; font-weight: 700; }
+
+  ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  li { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  li.best { border-color: var(--cheap); border-width: 2px; }
+  .row { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+  .name { font-weight: 700; }
+  .meta { color: var(--muted); font-size: .9rem; }
+  .price { text-align: right; white-space: nowrap; }
+  .price b { font-size: 1.2rem; }
+  .bar { height: 8px; background: var(--line); border-radius: 4px; margin: 10px 0 6px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--cheap); }
+  .extra { font-size: .9rem; font-weight: 700; color: var(--dear); }
+  li.best .extra { color: var(--cheap); }
+  .foot { color: var(--muted); font-size: .85rem; margin-top: 24px; }
+
+  @media (max-width: 480px) {
+    .summary { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Cheapest unleaded near me</h1>
+  <p class="sub">Price per litre and what a fill-up costs, compared station to station.</p>
+
+  <div class="controls">
+    <button class="primary" id="locate" type="button">Use my location</button>
+    <input id="postcode" type="text" placeholder="or enter a postcode" autocomplete="postal-code" aria-label="Postcode">
+    <button id="go" type="button">Search</button>
+  </div>
+  <div class="controls">
+    <select id="radius" aria-label="Search radius">
+      <option value="3">Within 3 miles</option>
+      <option value="5" selected>Within 5 miles</option>
+      <option value="10">Within 10 miles</option>
+      <option value="20">Within 20 miles</option>
+    </select>
+    <select id="sort" aria-label="Sort by">
+      <option value="price" selected>Cheapest first</option>
+      <option value="distance">Nearest first</option>
+    </select>
+    <label class="small">Fill-up
+      <input id="litres" type="number" min="1" max="100" value="25" aria-label="Litres"> litres
+    </label>
+  </div>
+
+  <div id="status" role="status">Enter a postcode or use your location.</div>
+  <div id="summary" hidden></div>
+  <ol id="list"></ol>
+  <p class="foot" id="foot"></p>
+</main>
+
+<script>
+  // Change YOURDOMAIN.com to the domain of your UK server
+  var DATA_URL = "https://YOURDOMAIN.com/fuel/data.json";
+  var data = null;
+  var origin = null;
+  var $ = function (id) { return document.getElementById(id); };
+
+  function miles(a, b) {
+    var R = 3958.8, rad = Math.PI / 180;
+    var dLat = (b.lat - a.lat) * rad, dLng = (b.lng - a.lng) * rad;
+    var h = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+            Math.cos(a.lat * rad) * Math.cos(b.lat * rad) *
+            Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+  function money(n) { return "£" + n.toFixed(2); }
+  function esc(s) {
+    var d = document.createElement("div");
+    d.textContent = s == null ? "" : s;
+    return d.innerHTML;
+  }
+  function say(msg, isError) {
+    $("status").textContent = msg;
+    $("status").className = isError ? "error" : "";
+  }
+
+  fetch(DATA_URL + "?" + Date.now())
+    .then(function (r) { if (!r.ok) throw new Error(); return r.json(); })
+    .then(function (j) {
+      data = j;
+      var d = new Date(j.updated);
+      $("foot").textContent = "Prices last downloaded " + d.toLocaleString("en-GB") +
+        ". Source: GOV.UK Fuel Finder, Open Government Licence v3.0.";
+    })
+    .catch(function () { say("Couldn't load the price data from the server. Check the DATA_URL line.", true); });
+
+  $("locate").addEventListener("click", function () {
+    if (!navigator.geolocation) { say("Location isn't available. Enter a postcode instead.", true); return; }
+    say("Finding your location…");
+    navigator.geolocation.getCurrentPosition(function (p) {
+      origin = { lat: p.coords.latitude, lng: p.coords.longitude };
+      render();
+    }, function () { say("Location was blocked. Enter a postcode instead.", true); });
+  });
+
+  $("go").addEventListener("click", function () {
+    var pc = $("postcode").value.trim();
+    if (!pc) { say("Enter a postcode first.", true); return; }
+    say("Looking up postcode…");
+    fetch("https://api.postcodes.io/postcodes/" + encodeURIComponent(pc))
+      .then(function (r) { if (!r.ok) throw new Error(); return r.json(); })
+      .then(function (j) { origin = { lat: j.result.latitude, lng: j.result.longitude }; render(); })
+      .catch(function () { say("That postcode wasn't recognised.", true); });
+  });
+  $("postcode").addEventListener("keydown", function (e) { if (e.key === "Enter") $("go").click(); });
+  ["radius", "sort", "litres"].forEach(function (id) { $(id).addEventListener("input", render); });
+
+  function render() {
+    if (!data || !origin) return;
+    var radius = +$("radius").value;
+    var litres = Math.max(1, +$("litres").value || 25);
+
+    var near = data.stations
+      .map(function (s) {
+        return Object.assign({}, s, {
+          dist: miles(origin, s),
+          cost: s.price * litres / 100
+        });
+      })
+      .filter(function (s) { return s.dist <= radius; });
+
+    if (!near.length) {
+      $("summary").hidden = true;
+      $("list").innerHTML = "";
+      say("No stations with a recent unleaded price within " + radius + " miles. Try a wider radius.", true);
+      return;
+    }
+
+    var byPrice = near.slice().sort(function (a, b) { return a.price - b.price; });
+    var cheapest = byPrice[0], dearest = byPrice[byPrice.length - 1];
+    var avg = near.reduce(function (t, s) { return t + s.cost; }, 0) / near.length;
+
+    var list = $("sort").value === "distance"
+      ? near.slice().sort(function (a, b) { return a.dist - b.dist; })
+      : byPrice;
+    list = list.slice(0, 15);
+
+    say(near.length + " stations within " + radius + " miles. Showing " + list.length + ".");
+
+    $("summary").hidden = false;
+    $("summary").innerHTML =
+      '<div class="summary">' +
+        '<div class="best"><b>' + money(cheapest.cost) + '</b><span>Cheapest ' + litres + ' L</span></div>' +
+        '<div><b>' + money(avg) + '</b><span>Average ' + litres + ' L</span></div>' +
+        '<div><b>' + money(dearest.cost) + '</b><span>Dearest ' + litres + ' L</span></div>' +
+      '</div>' +
+      '<p class="verdict">Choosing the cheapest over the dearest saves ' +
+        money(dearest.cost - cheapest.cost) + ' on ' + litres + ' litres.</p>';
+
+    $("list").innerHTML = list.map(function (s) {
+      var extra = s.cost - cheapest.cost;
+      var width = Math.round(s.cost / dearest.cost * 100);
+      var isBest = s === cheapest;
+      return '<li class="' + (isBest ? "best" : "") + '">' +
+        '<div class="row">' +
+          '<div><div class="name">' + esc(s.name) + '</div>' +
+          '<div class="meta">' + esc(s.brand) + ' · ' + esc(s.postcode) + ' · ' + s.dist.toFixed(1) + ' mi</div></div>' +
+          '<div class="price"><b>' + s.price.toFixed(1) + 'p</b> /L<div class="meta">' + money(s.cost) + ' for ' + litres + ' L</div></div>' +
+        '</div>' +
+        '<div class="bar" aria-hidden="true"><i style="width:' + width + '%"></i></div>' +
+        '<div class="extra">' + (isBest ? "Cheapest nearby" : "+" + money(extra) + " vs cheapest") + '</div>' +
+        '<div class="meta">Price updated ' + new Date(s.updated).toLocaleDateString("en-GB") + '</div>' +
+      '</li>';
+    }).join("");
+  }
+</script>
+</body>
+</html>
